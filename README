@@ -38,7 +38,7 @@ Muchos proyectos de portfolio se quedan en un CRUD básico. Este va un paso más
 
 ```bash
 # Clonar y entrar en el proyecto
-git clone <url-del-repo>
+git clone https://github.com/adriancabrera38/E-Commerce-API.git
 cd ecommerce-api
 
 # Entorno virtual

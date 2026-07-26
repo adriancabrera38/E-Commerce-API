@@ -1,0 +1,131 @@
+# E-Commerce API
+
+API REST para la gestión de un e-commerce con control de inventario, construida desde cero como proyecto de portfolio. Cubre todo el ciclo de un pedido: catálogo de productos, control de stock auditable, y pedidos con lógica de negocio real (no solo un CRUD).
+
+## Stack
+
+- **Python 3.14** + **FastAPI** — framework web y validación automática de la API
+- **PostgreSQL** — base de datos relacional
+- **SQLAlchemy** — ORM
+- **Alembic** — migraciones versionadas de base de datos
+- **Pydantic** — validación y serialización de datos
+
+## Por qué este proyecto
+
+Muchos proyectos de portfolio se quedan en un CRUD básico. Este va un paso más allá modelando problemas reales de un e-commerce:
+
+- **El stock no es un campo, es un historial.** En vez de un simple `stock: 48` que se sobrescribe, cada entrada y salida queda registrada en `inventario_movimientos`. El stock actual se calcula sumando ese historial, lo que permite auditar cualquier cambio y saber exactamente por qué el stock es el que es.
+- **El precio se congela en el momento de la venta.** Una línea de pedido guarda el `precio_unitario` de ese momento, no una referencia al precio actual del producto — así el historial de ventas no cambia si el precio sube o baja después.
+- **Los schemas de la API están separados de los modelos de base de datos.** `models.py` define las tablas; `schemas.py` define qué acepta y devuelve la API. Son responsabilidades distintas aunque se parezcan.
+- **Las migraciones están versionadas con Alembic**, no se crean las tablas a mano — así cualquier cambio en el modelo de datos queda documentado y es reproducible.
+
+## Modelo de datos
+
+8 tablas relacionadas:
+
+| Tabla | Descripción |
+|---|---|
+| `usuarios` | Clientes y administradores |
+| `categorias` | Categorías de producto, con soporte para subcategorías |
+| `proveedores` | Proveedores de producto |
+| `productos` | Catálogo, con precio, SKU y relación a categoría/proveedor |
+| `inventario_movimientos` | Historial de entradas y salidas de stock por producto |
+| `pedidos` | Cabecera de pedido: usuario, estado, total |
+| `lineas_pedido` | Detalle de cada pedido: producto, cantidad, precio congelado |
+| `pagos` | Pago asociado a un pedido |
+
+## Puesta en marcha
+
+```bash
+# Clonar y entrar en el proyecto
+git clone <url-del-repo>
+cd ecommerce-api
+
+# Entorno virtual
+python -m venv venv
+source venv/bin/activate      # Windows: venv\Scripts\Activate.ps1
+
+# Dependencias
+pip install -r requirements.txt
+
+# Variables de entorno — crea un archivo .env en la raíz:
+# DATABASE_URL=postgresql://postgres:tu_contraseña@localhost:5432/ecommerce_db?client_encoding=utf8
+
+# Crear la base de datos (si no existe)
+createdb ecommerce_db
+
+# Aplicar migraciones
+alembic upgrade head
+
+# Arrancar el servidor
+uvicorn app.main:app --reload
+```
+
+La API queda disponible en `http://127.0.0.1:8000`, y la documentación interactiva (Swagger UI) en `http://127.0.0.1:8000/docs`.
+
+## Endpoints principales
+
+| Recurso | Rutas |
+|---|---|
+| Productos | `GET/POST /productos/`, `GET/PUT/DELETE /productos/{id}` |
+| Categorías | `GET/POST /categorias/`, `GET/PUT/DELETE /categorias/{id}` |
+| Proveedores | `GET/POST /proveedores/`, `GET/PUT/DELETE /proveedores/{id}` |
+| Usuarios | `GET/POST /usuarios/` |
+| Inventario | `POST /inventario/entrada`, `GET /inventario/stock/{producto_id}` |
+| Pedidos | `GET/POST /pedidos/`, `GET /pedidos/{id}` |
+| Estadísticas | ver abajo |
+
+### Crear un pedido
+
+Un pedido puede tener varias líneas. La API valida stock disponible por cada producto antes de confirmar nada, descuenta el stock automáticamente registrando el movimiento correspondiente, y calcula el total sumando las líneas:
+
+```json
+POST /pedidos/
+{
+  "usuario_id": 1,
+  "lineas": [
+    { "producto_id": 1, "cantidad": 2 },
+    { "producto_id": 3, "cantidad": 1 }
+  ]
+}
+```
+
+Si no hay stock suficiente de algún producto, la API devuelve un error `400` indicando cuál y cuánto stock hay disponible, sin llegar a tocar la base de datos.
+
+## Estadísticas (SQL directo)
+
+Además del ORM, el proyecto incluye un router de estadísticas con SQL escrito a mano (vía `sqlalchemy.text`) para consultas que se benefician de agregaciones a nivel de base de datos:
+
+- `GET /estadisticas/productos-mas-vendidos` — ranking de productos por unidades vendidas e ingresos generados
+- `GET /estadisticas/stock-bajo?umbral=10` — productos con stock por debajo de un umbral
+- `GET /estadisticas/clientes-top` — clientes con más gasto acumulado
+- `GET /estadisticas/ingresos-por-mes` — evolución mensual de ingresos y número de pedidos
+
+## Estructura del proyecto
+
+```
+ecommerce-api/
+├── app/
+│   ├── database.py       # conexión y sesión de SQLAlchemy
+│   ├── models.py         # tablas (SQLAlchemy ORM)
+│   ├── schemas.py        # validación de entrada/salida (Pydantic)
+│   ├── main.py           # arranque de FastAPI y registro de routers
+│   └── routers/
+│       ├── productos.py
+│       ├── categorias.py
+│       ├── proveedores.py
+│       ├── usuarios.py
+│       ├── inventario.py
+│       ├── pedidos.py
+│       └── estadisticas.py
+├── alembic/               # migraciones versionadas
+├── requirements.txt
+└── .env                   # no versionado — credenciales locales
+```
+
+## Posibles mejoras futuras
+
+- Autenticación con JWT y hashing de contraseñas con `bcrypt`/`argon2` en vez del hash simple actual
+- Paginación en los endpoints de listado
+- Tests automatizados con `pytest`
+- Dockerizar el proyecto para facilitar el despliegue
